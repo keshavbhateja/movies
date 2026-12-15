@@ -1,0 +1,479 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Movie Browser</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Movies">
+<meta name="theme-color" content="#0f1115">
+<meta name="robots" content="noindex">
+<link rel="apple-touch-icon" href="icon.png">
+<style>
+  :root { --bg:#0f1115; --panel:#171a21; --line:#262b36; --text:#e8eaf0; --dim:#8b93a5; --accent:#ff9f0a; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { height:100%; margin:0; }
+  body { background:var(--bg); color:var(--text); font:14px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif; display:flex; overflow:hidden; height:100dvh;
+         padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+  button,input,select { font:inherit; color:inherit; }
+  [hidden] { display:none !important; }
+  #side { width:250px; flex:none; background:var(--panel); border-right:1px solid var(--line); display:flex; flex-direction:column; }
+  #top { display:flex; gap:8px; margin:14px 12px 12px; }
+  #tabs { flex:1; display:flex; background:var(--bg); border:1px solid var(--line); border-radius:9px; padding:3px; }
+  #tabs button { flex:1; background:none; border:0; border-radius:7px; padding:7px 0; cursor:pointer; font-weight:600; color:var(--dim); }
+  #tabs button.on { background:var(--accent); color:#111; }
+  #gear { background:var(--bg); border:1px solid var(--line); border-radius:9px; width:40px; cursor:pointer; font-size:17px; }
+  #catq, #catsel { margin:0 12px 8px; padding:7px 10px; border-radius:7px; border:1px solid var(--line); background:var(--bg); outline:none; }
+  #catsel { display:none; font-size:16px; }
+  #cats { overflow-y:auto; flex:1; padding:0 8px 8px; }
+  .cat { display:flex; justify-content:space-between; gap:8px; width:100%; text-align:left; background:none; border:0; padding:7px 9px; border-radius:7px; cursor:pointer; color:var(--text); }
+  .cat:hover { background:#20242e; }
+  .cat.on { background:#2b3140; font-weight:600; box-shadow:inset 3px 0 0 var(--accent); }
+  .cat span:first-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .cat .n { color:var(--dim); font-size:12px; flex:none; }
+  .sep { height:1px; background:var(--line); margin:8px 4px; }
+  #main { flex:1; display:flex; flex-direction:column; min-width:0; min-height:0; }
+  #bar { display:flex; gap:12px; align-items:center; padding:14px 22px; border-bottom:1px solid var(--line); }
+  #q { flex:1; min-width:0; max-width:520px; padding:9px 14px; border-radius:9px; border:1px solid var(--line); background:var(--panel); outline:none; font-size:16px; }
+  #q:focus, #catq:focus { border-color:var(--accent); }
+  #sort { padding:8px 10px; border-radius:9px; border:1px solid var(--line); background:var(--panel); font-size:16px; max-width:45%; }
+  #count { color:var(--dim); margin-left:auto; white-space:nowrap; }
+  #scroll { flex:1; overflow-y:auto; -webkit-overflow-scrolling:touch; padding:20px 22px calc(40px + env(safe-area-inset-bottom)); }
+  #title { font-size:22px; font-weight:700; margin:0 0 16px; }
+  #grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:20px 16px; }
+  #grid.live { grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); }
+  .card { cursor:pointer; outline:none; }
+  .poster { position:relative; aspect-ratio:2/3; border-radius:9px; overflow:hidden; background:#1d212b; display:flex; align-items:center; justify-content:center; padding:10px; text-align:center; color:var(--dim); font-size:13px; transition:transform .12s, box-shadow .12s; }
+  .live .poster { aspect-ratio:16/10; }
+  @media (hover:hover) { .card:hover .poster { transform:scale(1.04); box-shadow:0 0 0 2px var(--accent); } .card:hover .star { opacity:1; } }
+  .poster img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+  .live .poster img { object-fit:contain; padding:14px; background:#1d212b; }
+  .badge { position:absolute; top:6px; right:6px; background:rgba(0,0,0,.72); border-radius:5px; padding:1px 6px; font-size:11px; color:#fff; z-index:1; }
+  .star { position:absolute; top:2px; left:2px; z-index:2; font-size:19px; line-height:1; padding:7px; color:#fff; opacity:0; text-shadow:0 0 4px #000; border-radius:6px; }
+  .star.on { color:var(--accent); opacity:1; }
+  @media (hover:none) { .star { opacity:.55; } }
+  .name { margin-top:7px; font-weight:600; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .meta { color:var(--dim); font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #empty { color:var(--dim); padding:60px 0; text-align:center; font-size:16px; }
+  .overlay { position:fixed; inset:0; background:rgba(0,0,0,.72); display:none; align-items:center; justify-content:center; z-index:10; padding:30px; }
+  .overlay.on { display:flex; }
+  .sheet { background:var(--panel); border-radius:14px; width:min(900px,100%); max-height:100%; overflow:auto; -webkit-overflow-scrolling:touch; display:flex; gap:24px; padding:24px; position:relative; align-items:flex-start; }
+  .sheet .big { width:230px; flex:none; aspect-ratio:2/3; border-radius:10px; overflow:hidden; background:#1d212b; }
+  .sheet .big img { width:100%; height:100%; object-fit:cover; display:block; }
+  .sheet h2 { margin:0 34px 6px 0; font-size:24px; }
+  #facts { color:var(--dim); margin-bottom:14px; }
+  #plot { margin:0 0 14px; line-height:1.55; }
+  .row { color:var(--dim); margin:4px 0; } .row b { color:var(--text); font-weight:600; }
+  .acts { display:flex; gap:10px; margin:18px 0 6px; flex-wrap:wrap; }
+  .acts button, .btn { border-radius:9px; padding:11px 20px; cursor:pointer; border:1px solid var(--line); background:#20242e; font-weight:600; }
+  .acts .go, .btn.go { background:var(--accent); color:#111; border-color:var(--accent); font-size:15px; }
+  .x { position:absolute; top:10px; right:12px; background:none; border:0; font-size:28px; line-height:1; padding:4px 8px; cursor:pointer; color:var(--dim); z-index:3; }
+  #versions { margin-top:14px; } #versions button { display:block; background:none; border:0; color:var(--accent); cursor:pointer; padding:5px 0; text-align:left; }
+  #seasons { display:flex; gap:6px; flex-wrap:wrap; margin:16px 0 10px; }
+  #seasons button { background:#20242e; border:1px solid var(--line); border-radius:7px; padding:6px 12px; cursor:pointer; }
+  #seasons button.on { background:var(--accent); color:#111; border-color:var(--accent); font-weight:600; }
+  .ep { display:flex; gap:12px; align-items:baseline; width:100%; text-align:left; background:none; border:0; border-top:1px solid var(--line); padding:11px 6px; cursor:pointer; }
+  .ep .no { color:var(--dim); width:30px; flex:none; text-align:right; }
+  .ep .t { flex:1; min-width:0; } .ep .p { color:var(--dim); font-size:12px; margin-top:2px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .ep .d { color:var(--dim); font-size:12px; flex:none; }
+  .ep.seen .t > span { color:var(--dim); } .ep.seen .no::before { content:"✓ "; color:var(--accent); }
+  #toast { position:fixed; bottom:calc(24px + env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); background:#fff; color:#111; padding:10px 18px; border-radius:9px; font-weight:600; opacity:0; transition:opacity .2s; pointer-events:none; z-index:40; max-width:86%; text-align:center; }
+  #toast.on { opacity:1; }
+  .form { flex-direction:column; gap:12px; width:min(420px,100%); align-items:stretch; }
+  .form label { color:var(--dim); font-size:12px; display:block; margin-bottom:4px; }
+  .form input, .form select { width:100%; padding:10px 12px; border-radius:8px; border:1px solid var(--line); background:var(--bg); font-size:16px; outline:none; }
+  .form p { margin:0; color:var(--dim); }
+  #lerr { color:#ff6b6b; }
+  #player { position:fixed; inset:0; background:#000; z-index:30; display:none; }
+  #player.on { display:block; }
+  #player video { width:100%; height:100%; background:#000; }
+  #pbar { position:absolute; top:calc(8px + env(safe-area-inset-top)); left:12px; right:12px; display:flex; gap:8px; justify-content:space-between; z-index:2; }
+  #pbar button { background:rgba(30,30,30,.8); border:0; border-radius:8px; padding:9px 14px; font-weight:600; cursor:pointer; }
+  @media (max-width:760px) {
+    body { flex-direction:column; }
+    #side { width:auto; border-right:0; }
+    #top { margin:10px 12px 8px; }
+    #catq, #cats { display:none; }
+    #catsel { display:block; }
+    #bar { padding:8px 12px; gap:8px; } #count { display:none; }
+    #scroll { padding:14px 12px calc(30px + env(safe-area-inset-bottom)); }
+    #title { font-size:18px; margin-bottom:12px; }
+    #grid { grid-template-columns:repeat(auto-fill,minmax(100px,1fr)); gap:14px 10px; }
+    #grid.live { grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); }
+    .name { font-size:13px; }
+    .overlay { padding:0; align-items:flex-end; }
+    .sheet { flex-direction:column; align-items:stretch; border-radius:16px 16px 0 0; max-height:92dvh; padding:20px 16px calc(24px + env(safe-area-inset-bottom)); gap:14px; }
+    .sheet .big { width:130px; }
+    .sheet h2 { font-size:20px; }
+    .form { width:100%; }
+  }
+</style>
+</head>
+<body>
+<aside id="side">
+  <div id="top"><div id="tabs"></div><button id="gear" aria-label="Settings">⚙︎</button></div>
+  <input id="catq" placeholder="Filter categories" autocomplete="off">
+  <select id="catsel" aria-label="Category"></select>
+  <div id="cats"></div>
+</aside>
+<main id="main">
+  <div id="bar">
+    <input id="q" type="search" autocomplete="off" autocorrect="off" spellcheck="false">
+    <select id="sort" aria-label="Sort"></select>
+    <span id="count"></span>
+  </div>
+  <div id="scroll">
+    <h2 id="title"></h2>
+    <div id="grid"></div>
+    <div id="empty" hidden></div>
+  </div>
+</main>
+
+<div class="overlay" id="modal"><div class="sheet" id="sheet">
+  <button class="x" id="close" aria-label="Close">×</button>
+  <div class="big"><img id="mimg" alt=""></div>
+  <div style="flex:1;min-width:0">
+    <h2 id="mname"></h2>
+    <div id="facts"></div>
+    <p id="plot"></p>
+    <div class="row" id="mgenre"></div>
+    <div class="row" id="mdir"></div>
+    <div class="row" id="mcast"></div>
+    <div class="acts"><button class="go" id="play">▶ Play</button><button id="playvlc">Open in VLC</button><button id="favbtn"></button></div>
+    <div id="versions"></div>
+    <div id="seasons"></div>
+    <div id="eps"></div>
+  </div>
+</div></div>
+
+<div class="overlay" id="login"><form class="sheet form" id="lform">
+  <h2>Sign in</h2>
+  <p>Enter the IPTV login from your provider. It is saved only on this device.</p>
+  <div><label for="lhost">Server address</label><input id="lhost" placeholder="https://example.com" autocapitalize="none" autocorrect="off" required></div>
+  <div><label for="luser">Username</label><input id="luser" autocapitalize="none" autocorrect="off" autocomplete="username" required></div>
+  <div><label for="lpass">Password</label><input id="lpass" type="password" autocomplete="current-password" required></div>
+  <p id="lerr"></p>
+  <button class="btn go" id="lgo">Sign in</button>
+</form></div>
+
+<div class="overlay" id="settings"><div class="sheet form">
+  <button class="x" id="sclose" aria-label="Close">×</button>
+  <h2>Settings</h2>
+  <p id="acct"></p>
+  <div><label for="pref">Play movies and episodes with</label>
+    <select id="pref"><option value="auto">Built-in player when possible</option><option value="vlc">Always the VLC app</option></select></div>
+  <p>Live TV and some files (MKV, AVI) always open in the free VLC app, so install VLC from the App Store.</p>
+  <button class="btn" id="refresh">Refresh library</button>
+  <button class="btn" id="signout">Sign out</button>
+</div></div>
+
+<div id="player"><div id="pbar"><button id="pclose">✕ Close</button><button id="pvlc">Open in VLC</button></div><video id="video" controls playsinline></video></div>
+<div id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const ALL = -1, FAVS = -2, RECENT = -3, PAGE = 90;
+const SORTS = { added: "Recently added", title: "Title A–Z", year: "Newest release", rating: "Top rated", order: "Provider order" };
+const KINDS = {
+  movie:  { tab: "Movies",  all: "All Movies",   one: "movie",   many: "movies",   sorts: ["added", "title", "year", "rating"], cats: "get_vod_categories",    list: "get_vod_streams",  id: "stream_id", icon: "stream_icon", date: "added" },
+  series: { tab: "Series",  all: "All Series",   one: "series",  many: "series",   sorts: ["added", "title", "year", "rating"], cats: "get_series_categories", list: "get_series",       id: "series_id", icon: "cover",       date: "last_modified" },
+  live:   { tab: "Live TV", all: "All Channels", one: "channel", many: "channels", sorts: ["order", "title"],                   cats: "get_live_categories",   list: "get_live_streams", id: "stream_id", icon: "stream_icon", date: "added" },
+};
+const DIVIDER = /[#=*_\-]{3,}|[▬■●★☆━─]{2,}/;
+const NATIVE = new Set(["mp4", "m4v", "mov"]);  // formats the built-in player can handle
+const jget = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch { return d; } };
+const jset = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+const enc = encodeURIComponent;
+
+let cfg = jget("cfg", null);
+const lib = {}, view = {};
+for (const k in KINDS) view[k] = { cat: ALL, q: "", sort: KINDS[k].sorts[0], favs: new Set(jget("favs_" + k, [])), recent: jget("recent_" + k, []) };
+let kind = localStorage.getItem("tab") in KINDS ? localStorage.getItem("tab") : "movie";
+let list = [], shown = 0, current = null, seen = new Set(jget("seen", [])), playing = null;
+
+const toast = (t, hold) => { $("toast").textContent = t; $("toast").classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => $("toast").classList.remove("on"), hold || 2800); };
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+const clean = s => String(s == null ? "" : s).replace(/\s+/g, " ").replace(/^[ ,.]+|[ ,.]+$/g, "");
+
+/* ---------- provider API ---------- */
+async function getJSON(url) { const r = await fetch(url); if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); }
+const api = (action, extra) => getJSON(`${cfg.host}/player_api.php?username=${enc(cfg.user)}&password=${enc(cfg.pass)}${action ? "&action=" + action : ""}${extra || ""}`);
+// detail lookups live on a second endpoint; fall back to the main one for other providers
+const info = (action, extra) => getJSON(`${cfg.host}/info_api.php?action=${action}${extra}`).catch(() => api(action, extra));
+const streamUrl = (folder, id, ext) => `${cfg.host}/${folder}/${enc(cfg.user)}/${enc(cfg.pass)}/${id}.${ext}`;
+
+/* ---------- on-device library cache ---------- */
+const idb = () => new Promise((ok, no) => { const r = indexedDB.open("moviebrowser", 1); r.onupgradeneeded = () => r.result.createObjectStore("lib"); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+async function cacheGet(k) { try { const db = await idb(); return await new Promise(ok => { const r = db.transaction("lib").objectStore("lib").get(k); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); }); } catch { return null; } }
+async function cachePut(k, v) { try { const db = await idb(); await new Promise(ok => { const t = db.transaction("lib", "readwrite"); t.objectStore("lib").put(v, k); t.oncomplete = t.onerror = t.onabort = ok; }); } catch {} }
+async function cacheClear() { try { const db = await idb(); await new Promise(ok => { const t = db.transaction("lib", "readwrite"); t.objectStore("lib").clear(); t.oncomplete = t.onerror = ok; }); } catch {} }
+
+async function download(k) {
+  const K = KINDS[k], [cats, rows] = await Promise.all([api(K.cats), api(K.list)]);
+  if (!Array.isArray(rows) || !rows.length) throw new Error("empty list");
+  const pos = new Map((cats || []).map((c, i) => [String(c.category_id), i]));
+  const names = (cats || []).map(c => clean(c.category_name)).concat("Other"), items = [];
+  for (const s of rows) {
+    if (k === "live" && DIVIDER.test(s.name || "")) continue;  // heading rows, not channels
+    let icon = s[K.icon] || ""; if (icon.startsWith("data:")) icon = "";
+    icon = icon.replace("/t/p/w600_and_h900_bestv2/", "/t/p/w342/");
+    const c = pos.get(String(s.category_id));
+    items.push([+s[K.id], clean(s.name), icon, Math.round((parseFloat(s.rating) || 0) * 10) / 10, c == null ? names.length - 1 : c,
+                k === "live" ? "ts" : (s.container_extension || ""), parseInt(s[K.date]) || 0]);
+  }
+  const data = { cats: names, items, at: Date.now() };
+  cachePut(k, data);
+  return data;
+}
+
+async function load(k, fresh) {
+  const d = (!fresh && await cacheGet(k)) || await download(k);
+  const byId = new Map(), counts = new Array(d.cats.length).fill(0);
+  for (const m of d.items) { m[7] = m[1].toLowerCase(); const y = /\((\d{4})\)/.exec(m[1]); m[8] = y ? +y[1] : 0; byId.set(m[0], m); counts[m[4]]++; }
+  lib[k] = { cats: d.cats, items: d.items, byId, counts, at: d.at };
+}
+
+/* ---------- browsing ---------- */
+function renderTabs() {
+  $("tabs").textContent = "";
+  for (const k in KINDS) { const b = el("button", k === kind ? "on" : "", KINDS[k].tab); b.onclick = () => switchTo(k); $("tabs").append(b); }
+}
+
+function renderCats() {
+  const L = lib[kind], V = view[kind], box = $("cats"), sel = $("catsel"); box.textContent = ""; sel.textContent = "";
+  if (!L) return;
+  const f = $("catq").value.trim().toLowerCase();
+  const add = (id, name, n, inList) => {
+    const o = el("option", "", `${name} (${n.toLocaleString()})`); o.value = id; sel.append(o);
+    if (!inList) return;
+    const b = el("button", "cat" + (V.cat === id ? " on" : ""));
+    b.append(el("span", "", name), el("span", "n", n.toLocaleString()));
+    b.onclick = () => { V.cat = id; renderCats(); apply(); };
+    box.append(b);
+  };
+  add(ALL, KINDS[kind].all, L.items.length, !f);
+  add(FAVS, "★ Favorites", V.favs.size, !f);
+  add(RECENT, kind === "live" ? "Recently Watched" : "Recently Played", V.recent.length, !f);
+  if (!f) box.append(el("div", "sep"));
+  L.cats.forEach((c, i) => { if (L.counts[i]) add(i, c, L.counts[i], !f || c.toLowerCase().includes(f)); });
+  sel.value = V.cat;
+}
+
+function apply() {
+  const L = lib[kind], V = view[kind]; if (!L) return;
+  const words = V.q.toLowerCase().split(/\s+/).filter(Boolean);
+  let src = L.items;
+  if (V.cat === FAVS) src = src.filter(m => V.favs.has(m[0]));
+  else if (V.cat === RECENT) src = V.recent.map(id => L.byId.get(id)).filter(Boolean);
+  else if (V.cat >= 0) src = src.filter(m => m[4] === V.cat);
+  list = words.length ? src.filter(m => words.every(w => m[7].includes(w))) : src.slice();
+  if (V.cat !== RECENT && V.sort !== "order") {
+    const s = V.sort;
+    list.sort(s === "title" ? (a, b) => a[7] < b[7] ? -1 : a[7] > b[7] ? 1 : 0
+      : s === "rating" ? (a, b) => b[3] - a[3]
+      : s === "year" ? (a, b) => b[8] - a[8] || b[6] - a[6]
+      : (a, b) => b[6] - a[6]);
+  }
+  const K = KINDS[kind];
+  $("title").textContent = V.cat === ALL ? K.all : V.cat === FAVS ? "Favorites" : V.cat === RECENT ? (kind === "live" ? "Recently Watched" : "Recently Played") : L.cats[V.cat];
+  $("count").textContent = list.length.toLocaleString() + " " + (list.length === 1 ? K.one : K.many);
+  $("grid").textContent = ""; $("grid").className = kind; shown = 0;
+  $("empty").hidden = list.length > 0;
+  $("empty").textContent = words.length ? `Nothing matches “${V.q}” here.`
+    : V.cat === FAVS ? "No favorites yet. Tap the star on anything to add it."
+    : V.cat === RECENT ? "Nothing played yet." : "Nothing here.";
+  $("scroll").scrollTop = 0;
+  more();
+}
+
+function more() {
+  const L = lib[kind], V = view[kind], frag = document.createDocumentFragment();
+  for (const m of list.slice(shown, shown + PAGE)) {
+    const c = el("div", "card"), p = el("div", "poster", m[1]);
+    c.tabIndex = 0; c.setAttribute("role", "button");
+    if (m[2]) { const img = new Image(); img.loading = "lazy"; img.alt = ""; img.referrerPolicy = "no-referrer"; img.src = m[2]; img.onerror = () => img.remove(); p.append(img); }
+    if (m[3] > 0) p.append(el("span", "badge", "★ " + m[3].toFixed(1)));
+    const st = el("span", "star" + (V.favs.has(m[0]) ? " on" : ""), "★");
+    st.onclick = e => { e.stopPropagation(); toggleFav(m[0]); st.classList.toggle("on", V.favs.has(m[0])); };
+    p.append(st);
+    c.append(p, el("div", "name", m[1]), el("div", "meta", L.cats[m[4]]));
+    const go = () => kind === "live" ? playStream("live", m[0], "ts", m[1], "live", true) : openSheet(m);
+    c.onclick = go; c.onkeydown = e => { if (e.key === "Enter") go(); };
+    frag.append(c);
+  }
+  shown = Math.min(shown + PAGE, list.length);
+  $("grid").append(frag);
+}
+
+function toggleFav(id) {
+  const V = view[kind]; V.favs.has(id) ? V.favs.delete(id) : V.favs.add(id);
+  jset("favs_" + kind, [...V.favs]); renderCats();
+  if (V.cat === FAVS) apply();
+}
+function remember(k, id) {
+  const V = view[k]; V.recent = [id, ...V.recent.filter(x => x !== id)].slice(0, 60);
+  jset("recent_" + k, V.recent); if (k === kind) renderCats();
+}
+
+/* ---------- playback ---------- */
+const isApple = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+function openVLC(url) { location.href = isApple ? "vlc-x-callback://x-callback-url/stream?url=" + enc(url) : "vlc://" + url; }
+
+// folder: movie | series | live.  forceVLC skips the built-in player.
+function playStream(folder, id, ext, name, recentKind, forceVLC) {
+  const url = streamUrl(folder, id, ext || "mp4");
+  if (recentKind === "live") remember("live", id);
+  if (forceVLC || jget("pref", "auto") === "vlc" || !NATIVE.has((ext || "").toLowerCase())) { toast("Opening in VLC: " + name); openVLC(url); return; }
+  const v = $("video"), key = "pos_" + folder + "_" + id;
+  playing = { url, key, name };
+  $("player").classList.add("on");
+  v.src = url;
+  v.onloadedmetadata = () => { const t = +localStorage.getItem(key) || 0; if (t > 30 && t < v.duration - 60) v.currentTime = t; };
+  v.onerror = () => { if (playing) toast("The built-in player couldn't play this. Try “Open in VLC”.", 5000); };
+  let last = 0; v.ontimeupdate = () => { if (Math.abs(v.currentTime - last) > 5) { last = v.currentTime; try { localStorage.setItem(key, Math.floor(last)); } catch {} } };
+  v.play().catch(() => {});
+}
+function closePlayer() { const v = $("video"); v.pause(); v.removeAttribute("src"); v.load(); playing = null; $("player").classList.remove("on"); }
+$("pclose").onclick = closePlayer;
+$("pvlc").onclick = () => { const p = playing; closePlayer(); if (p) openVLC(p.url); };
+
+/* ---------- details ---------- */
+const baseTitle = m => m[7].replace(/\s*\((?!\d{4}\))[^)]*\)/g, "").replace(/[.,\s]+$/, "");
+const row = (id, label, val) => { if (val) $(id).append(el("b", "", label + ": "), String(val)); };
+
+async function openSheet(m) {
+  const L = lib[kind], k = kind; current = m;
+  $("mname").textContent = m[1];
+  $("mimg").src = m[2] || ""; $("mimg").parentNode.hidden = !m[2];
+  $("facts").textContent = [L.cats[m[4]], m[3] > 0 ? "★ " + m[3].toFixed(1) : "", k === "movie" ? m[5].toUpperCase() : ""].filter(Boolean).join("  ·  ");
+  for (const id of ["mgenre", "mdir", "mcast", "versions", "seasons", "eps"]) $(id).textContent = "";
+  $("plot").textContent = "Loading details…";
+  const native = NATIVE.has((m[5] || "").toLowerCase()) && jget("pref", "auto") !== "vlc";
+  $("play").hidden = k !== "movie"; $("play").textContent = native ? "▶ Play" : "▶ Play in VLC";
+  $("playvlc").hidden = k !== "movie" || !native;
+  setFavBtn();
+  if (k === "movie") {
+    const key = baseTitle(m), others = L.items.filter(x => x !== m && baseTitle(x) === key).slice(0, 8);
+    if (others.length) {
+      $("versions").append(el("div", "row", "Other versions:"));
+      for (const o of others) { const b = el("button", "", `${o[1]} — ${L.cats[o[4]]}`); b.onclick = () => openSheet(o); $("versions").append(b); }
+    }
+  }
+  $("modal").classList.add("on"); $("sheet").scrollTop = 0;
+  try {
+    const d = k === "movie" ? await info("get_vod_info", "&vod_id=" + m[0]) : await info("get_series_info", "&series_id=" + m[0]);
+    if (current !== m) return;
+    const i = (d && typeof d.info === "object" && d.info) || {};
+    $("plot").textContent = i.plot || "No description available.";
+    row("mgenre", "Genre", i.genre); row("mdir", "Director", i.director); row("mcast", "Cast", i.cast);
+    const extra = [i.releasedate || i.releaseDate, k === "movie" ? i.duration : ""].filter(Boolean).join("  ·  ");
+    if (extra) $("facts").textContent += "  ·  " + extra;
+    if (k === "series") renderSeasons(m, d.episodes || {});
+  } catch { if (current === m) $("plot").textContent = k === "movie" ? "Details unavailable right now. You can still play it." : "Couldn't load the episode list. Close this and try again."; }
+}
+
+function renderSeasons(m, raw) {
+  if (Array.isArray(raw)) raw = Object.fromEntries(raw.map((eps, i) => [String(i + 1), eps]));
+  const seasons = Object.keys(raw).sort((a, b) => a - b).map(s => ({ season: s, episodes: (raw[s] || []).filter(e => /^\d+$/.test(String(e.id))) })).filter(s => s.episodes.length);
+  if (!seasons.length) { $("eps").append(el("div", "row", "No episodes listed for this series.")); return; }
+  const last = localStorage.getItem("season_" + m[0]);
+  let active = seasons.find(s => s.season === last) || seasons[0];
+  const draw = () => {
+    $("seasons").textContent = ""; $("eps").textContent = "";
+    for (const s of seasons) {
+      const b = el("button", s === active ? "on" : "", "Season " + s.season);
+      b.onclick = () => { active = s; localStorage.setItem("season_" + m[0], s.season); draw(); };
+      $("seasons").append(b);
+    }
+    for (const e of active.episodes) {
+      const id = +e.id, ei = (e.info && typeof e.info === "object" && !Array.isArray(e.info)) ? e.info : {};
+      const title = clean(e.title) || "Episode " + e.episode_num;
+      const b = el("button", "ep" + (seen.has(id) ? " seen" : "")), t = el("div", "t");
+      t.append(el("span", "", title));
+      if (ei.plot) t.append(el("div", "p", ei.plot));
+      b.append(el("span", "no", e.episode_num), t, el("span", "d", ei.duration || ""));
+      b.onclick = () => {
+        seen.add(id); jset("seen", [...seen].slice(-5000)); b.classList.add("seen"); remember("series", m[0]);
+        playStream("series", id, e.container_extension || "mp4", title);
+      };
+      $("eps").append(b);
+    }
+  };
+  draw();
+}
+
+function setFavBtn() { $("favbtn").textContent = view[kind].favs.has(current[0]) ? "★ Remove favorite" : "☆ Add to favorites"; }
+function closeModal() { $("modal").classList.remove("on"); current = null; }
+$("play").onclick = () => { const m = current; if (m) { remember("movie", m[0]); playStream("movie", m[0], m[5], m[1]); } };
+$("playvlc").onclick = () => { const m = current; if (m) { remember("movie", m[0]); playStream("movie", m[0], m[5], m[1], null, true); } };
+$("favbtn").onclick = () => { toggleFav(current[0]); setFavBtn(); };
+$("close").onclick = closeModal;
+$("modal").onclick = e => { if (e.target === $("modal")) closeModal(); };
+addEventListener("keydown", e => { if (e.key === "Escape") { if (playing) closePlayer(); else { closeModal(); $("settings").classList.remove("on"); } } });
+let qt; $("q").oninput = e => { clearTimeout(qt); qt = setTimeout(() => { view[kind].q = e.target.value.trim(); apply(); }, 150); };
+$("sort").onchange = e => { view[kind].sort = e.target.value; apply(); };
+$("catq").oninput = renderCats;
+$("catsel").onchange = e => { view[kind].cat = +e.target.value; renderCats(); apply(); };
+$("scroll").onscroll = e => { const s = e.target; if (shown < list.length && s.scrollTop + s.clientHeight > s.scrollHeight - 900) more(); };
+
+async function switchTo(k, fresh) {
+  kind = k; localStorage.setItem("tab", k); closeModal(); renderTabs();
+  const K = KINDS[k], V = view[k];
+  $("q").value = V.q; $("q").placeholder = "Search " + K.many; $("catq").value = "";
+  $("sort").textContent = ""; for (const s of K.sorts) { const o = el("option", "", SORTS[s]); o.value = s; $("sort").append(o); } $("sort").value = V.sort;
+  if (!lib[k] || fresh) {
+    $("cats").textContent = ""; $("catsel").textContent = ""; $("grid").textContent = ""; $("count").textContent = ""; $("empty").hidden = true;
+    $("title").textContent = `Loading ${K.many}… (the first time can take a minute)`;
+    try { await load(k, fresh); } catch { if (kind === k) $("title").textContent = `Couldn't load ${K.many}. Check your connection, then tap ⚙︎ and Refresh library.`; return; }
+    if (kind !== k) return;
+  }
+  renderCats(); apply();
+}
+
+/* ---------- settings and sign-in ---------- */
+$("gear").onclick = async () => {
+  $("pref").value = jget("pref", "auto"); $("acct").textContent = "Checking account…"; $("settings").classList.add("on");
+  try {
+    const u = (await api()).user_info || {}, exp = +u.exp_date ? new Date(u.exp_date * 1000).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" }) : "no end date";
+    $("acct").textContent = `Signed in as ${cfg.user}. Status: ${u.status || "unknown"}, expires ${exp}, ${u.max_connections || "?"} stream at a time.`;
+  } catch { $("acct").textContent = `Signed in as ${cfg.user}. Couldn't reach the provider just now.`; }
+};
+$("sclose").onclick = () => $("settings").classList.remove("on");
+$("settings").onclick = e => { if (e.target === $("settings")) $("settings").classList.remove("on"); };
+$("pref").onchange = e => jset("pref", e.target.value);
+$("refresh").onclick = async () => {
+  $("settings").classList.remove("on"); toast("Refreshing library…", 60000);
+  for (const k in lib) delete lib[k];
+  await cacheClear(); await switchTo(kind, true);
+  if (lib[kind]) toast("Library updated");
+};
+$("signout").onclick = async () => { localStorage.removeItem("cfg"); await cacheClear(); history.replaceState(null, "", location.pathname); location.reload(); };
+
+async function signIn(host, user, pass) {
+  host = host.trim().replace(/\/+$/, ""); if (!/^https?:\/\//i.test(host)) host = "https://" + host;
+  if (location.protocol === "https:") host = host.replace(/^http:/i, "https:");  // a secure page can only call a secure server
+  const next = { host, user: user.trim(), pass };
+  const prev = cfg; cfg = next;
+  try { const d = await api(); if (!d || !d.user_info || +d.user_info.auth !== 1) throw 0; }
+  catch (e) { cfg = prev; throw e; }
+  jset("cfg", cfg);
+}
+$("lform").onsubmit = async e => {
+  e.preventDefault(); $("lerr").textContent = ""; $("lgo").disabled = true; $("lgo").textContent = "Signing in…";
+  try { await signIn($("lhost").value, $("luser").value, $("lpass").value); $("login").classList.remove("on"); switchTo(kind); }
+  catch { $("lerr").textContent = "That didn't work. Check the server address, username and password."; }
+  $("lgo").disabled = false; $("lgo").textContent = "Sign in";
+};
+
+(async function start() {
+  renderTabs();
+  // personal setup link: #setup=<base64 of {"host","user","pass"}> signs in without typing
+  const m = /^#setup=(.+)$/.exec(location.hash);
+  if (m && !cfg) { try { const s = JSON.parse(atob(decodeURIComponent(m[1]))); await signIn(s.host, s.user, s.pass); } catch {} }
+  if (cfg) switchTo(kind); else $("login").classList.add("on");
+})();
+</script>
+</body>
+</html>
