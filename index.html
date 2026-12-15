@@ -319,7 +319,8 @@ function remember(k, id) {
 
 /* ---------- playback ---------- */
 const isApple = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-function openVLC(url) { location.href = isApple ? "vlc-x-callback://x-callback-url/stream?url=" + enc(url) : "vlc://" + url; }
+// VLC always gets the plain http address: some of the provider's file servers have no https at all
+function openVLC(url) { url = url.replace(/^https:/i, "http:"); location.href = isApple ? "vlc-x-callback://x-callback-url/stream?url=" + enc(url) : "vlc://" + url; }
 
 // folder: movie | series | live.  forceVLC skips the built-in player.
 function playStream(folder, id, ext, name, recentKind, forceVLC) {
@@ -331,7 +332,8 @@ function playStream(folder, id, ext, name, recentKind, forceVLC) {
   $("player").classList.add("on");
   v.src = url;
   v.onloadedmetadata = () => { const t = +localStorage.getItem(key) || 0; if (t > 30 && t < v.duration - 60) v.currentTime = t; };
-  v.onerror = () => { if (playing) toast("The built-in player couldn't play this. Try “Open in VLC”.", 5000); };
+  // files on an http-only server (many new releases) can't load here, so hand them to VLC
+  v.onerror = () => { if (!playing) return; closePlayer(); toast("This one needs VLC. Opening it there…", 4000); openVLC(url); };
   let last = 0; v.ontimeupdate = () => { if (Math.abs(v.currentTime - last) > 5) { last = v.currentTime; try { localStorage.setItem(key, Math.floor(last)); } catch {} } };
   v.play().catch(() => {});
 }
