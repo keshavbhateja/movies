@@ -56,6 +56,14 @@
   @media (hover:none) { .star { opacity:.55; } }
   .name { margin-top:7px; font-weight:600; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
   .meta { color:var(--dim); font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #grid.guide { display:block; max-width:980px; }
+  .gnote { color:var(--dim); font-size:12px; margin-bottom:12px; }
+  .prog { display:flex; gap:16px; padding:12px 4px; border-top:1px solid var(--line); }
+  .when { width:170px; flex:none; color:var(--dim); } .when.now { color:var(--accent); font-weight:600; }
+  .pt { flex:1; min-width:0; } .ptitle { font-weight:600; font-size:15px; }
+  .pdesc { color:var(--dim); font-size:12px; margin-top:2px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .chs { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  .chs button { background:#20242e; border:1px solid var(--line); border-radius:7px; padding:7px 10px; cursor:pointer; }
   #empty { color:var(--dim); padding:60px 0; text-align:center; font-size:16px; }
   .overlay { position:fixed; inset:0; background:rgba(0,0,0,.72); display:none; align-items:center; justify-content:center; z-index:10; padding:30px; }
   .overlay.on { display:flex; }
@@ -102,6 +110,7 @@
     #title { font-size:18px; margin-bottom:12px; }
     #grid { grid-template-columns:repeat(auto-fill,minmax(100px,1fr)); gap:14px 10px; }
     #grid.live { grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); }
+    .prog { flex-direction:column; gap:3px; } .when { width:auto; font-size:12px; }
     .name { font-size:13px; }
     .overlay { padding:0; align-items:flex-end; }
     .sheet { flex-direction:column; align-items:stretch; border-radius:16px 16px 0 0; max-height:92dvh; padding:20px 16px calc(24px + env(safe-area-inset-bottom)); gap:14px; }
@@ -174,7 +183,10 @@
 
 <script>
 const $ = id => document.getElementById(id);
-const ALL = -1, FAVS = -2, RECENT = -3, PAGE = 90;
+const ALL = -1, FAVS = -2, RECENT = -3, GUIDE = -4, PAGE = 90;
+// schedule listings posted by the Mac a few times a day (the provider blocks web pages from its own guide file)
+const GUIDE_URL = "https://raw.githubusercontent.com/keshavbhateja/movies/data/guide.json";
+let guide = null;  // { chans:[[[id,name],…]], progs:[[start,stop,chan,title,desc,lower]], at, loaded }
 const SORTS = { added: "Recently added", title: "Title A–Z", year: "Newest release", rating: "Top rated", order: "Provider order" };
 const KINDS = {
   movie:  { tab: "Movies",  all: "All Movies",   one: "movie",   many: "movies",   sorts: ["added", "title", "year", "rating"], cats: "get_vod_categories",    list: "get_vod_streams",  id: "stream_id", icon: "stream_icon", date: "added" },
@@ -214,9 +226,10 @@ async function download(k) {
   const K = KINDS[k], [cats, rows] = await Promise.all([api(K.cats), api(K.list)]);
   if (!Array.isArray(rows) || !rows.length) throw new Error("empty list");
   const pos = new Map((cats || []).map((c, i) => [String(c.category_id), i]));
-  const names = (cats || []).map(c => clean(c.category_name)).concat("Other"), items = [];
+  const names = (cats || []).map(c => clean(c.category_name)).concat("Other"), items = [], epg = {};
   for (const s of rows) {
     if (k === "live" && DIVIDER.test(s.name || "")) continue;  // heading rows, not channels
+    if (k === "live" && s.epg_channel_id) (epg[s.epg_channel_id] = epg[s.epg_channel_id] || []).push(+s[K.id]);
     let icon = s[K.icon] || ""; if (icon.startsWith("data:")) icon = "";
     icon = icon.replace("/t/p/w600_and_h900_bestv2/", "/t/p/w342/");
     const c = pos.get(String(s.category_id));
@@ -224,6 +237,7 @@ async function download(k) {
                 k === "live" ? "ts" : (s.container_extension || ""), parseInt(s[K.date]) || 0]);
   }
   const data = { cats: names, items, at: Date.now() };
+  if (k === "live") data.epg = epg;
   cachePut(k, data);
   return data;
 }
@@ -232,7 +246,7 @@ async function load(k, fresh) {
   const d = (!fresh && await cacheGet(k)) || await download(k);
   const byId = new Map(), counts = new Array(d.cats.length).fill(0);
   for (const m of d.items) { m[7] = m[1].toLowerCase(); const y = /\((\d{4})\)/.exec(m[1]); m[8] = y ? +y[1] : 0; byId.set(m[0], m); counts[m[4]]++; }
-  lib[k] = { cats: d.cats, items: d.items, byId, counts, at: d.at };
+  lib[k] = { cats: d.cats, items: d.items, byId, counts, at: d.at, epg: d.epg };
 }
 
 /* ---------- browsing ---------- */
@@ -246,16 +260,17 @@ function renderCats() {
   if (!L) return;
   const f = $("catq").value.trim().toLowerCase();
   const add = (id, name, n, inList) => {
-    const o = el("option", "", `${name} (${n.toLocaleString()})`); o.value = id; sel.append(o);
+    const o = el("option", "", n == null ? name : `${name} (${n.toLocaleString()})`); o.value = id; sel.append(o);
     if (!inList) return;
     const b = el("button", "cat" + (V.cat === id ? " on" : ""));
-    b.append(el("span", "", name), el("span", "n", n.toLocaleString()));
+    b.append(el("span", "", name), el("span", "n", n == null ? "" : n.toLocaleString()));
     b.onclick = () => { V.cat = id; renderCats(); apply(); };
     box.append(b);
   };
   add(ALL, KINDS[kind].all, L.items.length, !f);
   add(FAVS, "★ Favorites", V.favs.size, !f);
   add(RECENT, kind === "live" ? "Recently Watched" : "Recently Played", V.recent.length, !f);
+  if (kind === "live") add(GUIDE, "📅 What’s On", null, !f);
   if (!f) box.append(el("div", "sep"));
   L.cats.forEach((c, i) => { if (L.counts[i]) add(i, c, L.counts[i], !f || c.toLowerCase().includes(f)); });
   sel.value = V.cat;
@@ -263,6 +278,8 @@ function renderCats() {
 
 function apply() {
   const L = lib[kind], V = view[kind]; if (!L) return;
+  $("sort").hidden = inGuideView(); $("q").placeholder = inGuideView() ? "Search the TV guide" : "Search " + KINDS[kind].many;
+  if (inGuideView()) return applyGuide();
   const words = V.q.toLowerCase().split(/\s+/).filter(Boolean);
   let src = L.items;
   if (V.cat === FAVS) src = src.filter(m => V.favs.has(m[0]));
@@ -288,7 +305,75 @@ function apply() {
   more();
 }
 
+/* ---------- TV guide ("What's On") ---------- */
+async function loadGuide() {
+  const r = await fetch(GUIDE_URL, { cache: "no-cache" }); if (!r.ok) throw 0;
+  const d = await r.json(); if (!d.progs || !d.chans) throw 0;
+  if (!lib.live.epg) await load("live", true);  // older saved channel list has no guide codes yet
+  const L = lib.live, epg = L.epg || {}, map = new Map(), chans = [], progs = [], now = Date.now() / 1000;
+  for (const p of d.progs) {
+    if (p[1] <= now) continue;
+    let ci = map.get(p[2]);
+    if (ci === undefined) {
+      const streams = (epg[d.chans[p[2]]] || []).map(id => L.byId.get(id)).filter(Boolean).map(m => [m[0], m[1]]);
+      ci = streams.length ? chans.push(streams) - 1 : -1; map.set(p[2], ci);
+    }
+    if (ci >= 0) progs.push([p[0], p[1], ci, p[3], p[4], (p[3] + " " + p[4]).toLowerCase()]);
+  }
+  guide = { chans, progs, at: d.at * 1000, loaded: Date.now() };
+}
+const playGuide = (id, name) => playStream("live", id, "ts", name, "live", true);
+const clock = t => new Date(t * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+function dayName(t) {
+  const d = new Date(t * 1000), a = new Date(); a.setHours(0, 0, 0, 0);
+  const n = Math.round((new Date(d).setHours(0, 0, 0, 0) - a) / 864e5);
+  return n === 0 ? "Today" : n === 1 ? "Tomorrow" : d.toLocaleDateString([], { weekday: "long" });
+}
+function inGuideView() { return kind === "live" && view.live.cat === GUIDE; }
+
+async function applyGuide() {
+  const V = view.live;
+  $("grid").textContent = ""; $("grid").className = "guide"; $("count").textContent = ""; $("empty").hidden = true;
+  list = []; shown = 0; $("scroll").scrollTop = 0; $("title").textContent = "What’s On";
+  if (!guide || Date.now() - guide.loaded > 3600e3) {
+    $("title").textContent = "Loading the TV guide…";
+    try { await loadGuide(); } catch { if (inGuideView()) $("title").textContent = "Couldn’t load the TV guide. Check your connection and try again."; return; }
+    if (!inGuideView()) return;
+    renderCats();
+  }
+  const now = Date.now() / 1000, words = V.q.toLowerCase().split(/\s+/).filter(Boolean), cn = p => guide.chans[p[2]][0][1].toLowerCase();
+  // match whole-word starts ("nhl" must not hit "Inhliziyo"), and list title matches before description-only ones
+  const res = words.map(w => new RegExp("(^|[^a-z0-9])" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  const inTitle = p => { const t = p[3].toLowerCase(); return res.every(r => r.test(t)) ? 0 : 1; };
+  list = words.length ? guide.progs.filter(p => p[1] > now && res.every(r => r.test(p[5]))) : guide.progs.filter(p => p[0] <= now && p[1] > now);
+  list.sort(words.length ? (a, b) => inTitle(a) - inTitle(b) || a[0] - b[0] || (cn(a) < cn(b) ? -1 : 1) : (a, b) => cn(a) < cn(b) ? -1 : 1);
+  $("title").textContent = words.length ? `What’s On: “${V.q}”` : "What’s On right now";
+  $("count").textContent = list.length.toLocaleString() + (list.length === 1 ? " programme" : " programmes");
+  const hours = Math.round((Date.now() - guide.at) / 3600e3);
+  const stale = hours >= 30 ? ` This guide was last updated ${Math.round(hours / 24)} day(s) ago; it refreshes when your Mac is on.` : "";
+  $("grid").textContent = "";
+  $("grid").append(el("div", "gnote", `The guide covers ${guide.chans.length} of your channels, mostly UK, Indian and Australian ones (including the Sky Sports channels). Sportsnet, TSN and the US channels have no guide data.${stale}`));
+  $("empty").hidden = list.length > 0;
+  $("empty").textContent = words.length ? `Nothing in the guide matches “${V.q}” in the next two days.` : "Nothing is listed right now." + stale;
+  moreGuide();
+}
+
+function moreGuide() {
+  const now = Date.now() / 1000, frag = document.createDocumentFragment();
+  for (const p of list.slice(shown, shown + PAGE)) {
+    const r = el("div", "prog"), live = p[0] <= now, mid = el("div", "pt"), chs = el("div", "chs");
+    r.append(el("div", "when" + (live ? " now" : ""), live ? "On now · until " + clock(p[1]) : dayName(p[0]) + " " + clock(p[0])));
+    mid.append(el("div", "ptitle", p[3] || "Untitled"));
+    if (p[4]) mid.append(el("div", "pdesc", p[4]));
+    for (const [id, name] of guide.chans[p[2]]) { const b = el("button", "", "▶ " + name); b.onclick = () => playGuide(id, name); chs.append(b); }
+    mid.append(chs); r.append(mid); frag.append(r);
+  }
+  shown = Math.min(shown + PAGE, list.length);
+  $("grid").append(frag);
+}
+
 function more() {
+  if (inGuideView()) return moreGuide();
   const L = lib[kind], V = view[kind], frag = document.createDocumentFragment();
   for (const m of list.slice(shown, shown + PAGE)) {
     const c = el("div", "card"), p = el("div", "poster", m[1]);
