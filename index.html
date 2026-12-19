@@ -406,12 +406,17 @@ function remember(k, id) {
 const isApple = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 // VLC always gets the plain http address: some of the provider's file servers have no https at all
 const isAndroid = /Android/.test(navigator.userAgent);
+const isMac = /Macintosh/.test(navigator.userAgent) && !isApple;
 function openVLC(url, name) {
   url = url.replace(/^https:/i, "http:");
   if (isApple) { location.href = "vlc-x-callback://x-callback-url/stream?url=" + enc(url); return; }
   if (isAndroid) { location.href = "vlc://" + url; return; }
-  // computers have no "open in VLC" link, so save a one-item playlist file to open with VLC
-  const title = (name || "Stream").replace(/[\r\n]/g, " "), a = document.createElement("a");
+  const title = (name || "Stream").replace(/[\r\n]/g, " ");
+  // on a Mac, the Movie Browser helper (if it's running) starts VLC from a small window that closes itself
+  const m = /\/(movie|series|live)\/[^/]+\/[^/]+\/(\d+)\.(\w+)$/.exec(url);
+  if (isMac && m && window.open(`http://127.0.0.1:8765/open?folder=${m[1]}&id=${m[2]}&ext=${m[3]}&name=${enc(title)}`, "mbvlc", "width=420,height=150")) return;
+  // otherwise save a one-item playlist file to open with VLC
+  const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([`#EXTM3U\n#EXTINF:-1,${title}\n${url}\n`], { type: "audio/x-mpegurl" }));
   a.download = title.replace(/[\/\\:*?"<>|]/g, "").slice(0, 80) + ".m3u";
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
