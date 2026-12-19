@@ -173,7 +173,10 @@
   <p id="acct"></p>
   <div><label for="pref">Play movies and episodes with</label>
     <select id="pref"><option value="auto">Built-in player when possible</option><option value="vlc">Always the VLC app</option></select></div>
-  <p>Live TV and some files (MKV, AVI) always open in the free VLC app, so install VLC from the App Store.</p>
+  <p id="vlcnote">Live TV and some files (MKV, AVI) always open in the free VLC app, so install VLC from the App Store.</p>
+  <div id="macbox" hidden><label for="macvlc">On this Mac, open VLC by</label>
+    <select id="macvlc"><option value="file">Saving a playlist file to open</option><option value="opener">One click (needs VLC Opener)</option></select>
+    <p style="margin-top:8px">For one click: install <a href="https://www.videolan.org/vlc/" target="_blank" rel="noopener" style="color:var(--accent)">VLC</a>, download <a href="VLC-Opener.zip" style="color:var(--accent)">VLC Opener</a>, open it once, then choose “One click” here. The first time, macOS will ask you to confirm opening it under System Settings › Privacy &amp; Security › Open Anyway.</p></div>
   <button class="btn" id="refresh">Refresh library</button>
   <button class="btn" id="signout">Sign out</button>
 </div></div>
@@ -412,15 +415,14 @@ function openVLC(url, name) {
   if (isApple) { location.href = "vlc-x-callback://x-callback-url/stream?url=" + enc(url); return; }
   if (isAndroid) { location.href = "vlc://" + url; return; }
   const title = (name || "Stream").replace(/[\r\n]/g, " ");
-  // on a Mac, the Movie Browser helper (if it's running) starts VLC from a small window that closes itself
-  const m = /\/(movie|series|live)\/[^/]+\/[^/]+\/(\d+)\.(\w+)$/.exec(url);
-  if (isMac && m && window.open(`http://127.0.0.1:8765/open?folder=${m[1]}&id=${m[2]}&ext=${m[3]}&name=${enc(title)}`, "mbvlc", "width=420,height=150")) return;
+  // on a Mac with the VLC Opener app installed, a link starts VLC directly
+  if (isMac && jget("macvlc", "file") === "opener") { location.href = "mbvlc://play?url=" + enc(url) + "&name=" + enc(title); return; }
   // otherwise save a one-item playlist file to open with VLC
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([`#EXTM3U\n#EXTINF:-1,${title}\n${url}\n`], { type: "audio/x-mpegurl" }));
   a.download = title.replace(/[\/\\:*?"<>|]/g, "").slice(0, 80) + ".m3u";
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-  toast("Saved a playlist file to Downloads. Open it with VLC to watch.", 7000);
+  toast(isMac ? "Saved a playlist file to Downloads. Open it with VLC. For one-click play, see ⚙︎ Settings." : "Saved a playlist file to Downloads. Open it with VLC to watch.", 8000);
 }
 
 // folder: movie | series | live.  forceVLC skips the built-in player.
@@ -546,6 +548,8 @@ $("gear").onclick = async () => {
 $("sclose").onclick = () => $("settings").classList.remove("on");
 $("settings").onclick = e => { if (e.target === $("settings")) $("settings").classList.remove("on"); };
 $("pref").onchange = e => jset("pref", e.target.value);
+$("macbox").hidden = !isMac; if (isMac) { $("vlcnote").textContent = "Live TV and some files (MKV, AVI) always open in the free VLC app."; $("macvlc").value = jget("macvlc", "file"); }
+$("macvlc").onchange = e => jset("macvlc", e.target.value);
 $("refresh").onclick = async () => {
   $("settings").classList.remove("on"); toast("Refreshing library…", 60000);
   for (const k in lib) delete lib[k];
