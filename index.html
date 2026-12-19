@@ -405,26 +405,37 @@ function remember(k, id) {
 /* ---------- playback ---------- */
 const isApple = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 // VLC always gets the plain http address: some of the provider's file servers have no https at all
-function openVLC(url) { url = url.replace(/^https:/i, "http:"); location.href = isApple ? "vlc-x-callback://x-callback-url/stream?url=" + enc(url) : "vlc://" + url; }
+const isAndroid = /Android/.test(navigator.userAgent);
+function openVLC(url, name) {
+  url = url.replace(/^https:/i, "http:");
+  if (isApple) { location.href = "vlc-x-callback://x-callback-url/stream?url=" + enc(url); return; }
+  if (isAndroid) { location.href = "vlc://" + url; return; }
+  // computers have no "open in VLC" link, so save a one-item playlist file to open with VLC
+  const title = (name || "Stream").replace(/[\r\n]/g, " "), a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([`#EXTM3U\n#EXTINF:-1,${title}\n${url}\n`], { type: "audio/x-mpegurl" }));
+  a.download = title.replace(/[\/\\:*?"<>|]/g, "").slice(0, 80) + ".m3u";
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  toast("Saved a playlist file to Downloads. Open it with VLC to watch.", 7000);
+}
 
 // folder: movie | series | live.  forceVLC skips the built-in player.
 function playStream(folder, id, ext, name, recentKind, forceVLC) {
   const url = streamUrl(folder, id, ext || "mp4");
   if (recentKind === "live") remember("live", id);
-  if (forceVLC || jget("pref", "auto") === "vlc" || !NATIVE.has((ext || "").toLowerCase())) { toast("Opening in VLC: " + name); openVLC(url); return; }
+  if (forceVLC || jget("pref", "auto") === "vlc" || !NATIVE.has((ext || "").toLowerCase())) { if (isApple || isAndroid) toast("Opening in VLC: " + name); openVLC(url, name); return; }
   const v = $("video"), key = "pos_" + folder + "_" + id;
   playing = { url, key, name };
   $("player").classList.add("on");
   v.src = url;
   v.onloadedmetadata = () => { const t = +localStorage.getItem(key) || 0; if (t > 30 && t < v.duration - 60) v.currentTime = t; };
   // files on an http-only server (many new releases) can't load here, so hand them to VLC
-  v.onerror = () => { if (!playing) return; closePlayer(); toast("This one needs VLC. Opening it there…", 4000); openVLC(url); };
+  v.onerror = () => { if (!playing) return; closePlayer(); toast("This one needs VLC. Opening it there…", 4000); openVLC(url, name); };
   let last = 0; v.ontimeupdate = () => { if (Math.abs(v.currentTime - last) > 5) { last = v.currentTime; try { localStorage.setItem(key, Math.floor(last)); } catch {} } };
   v.play().catch(() => {});
 }
 function closePlayer() { const v = $("video"); v.pause(); v.removeAttribute("src"); v.load(); playing = null; $("player").classList.remove("on"); }
 $("pclose").onclick = closePlayer;
-$("pvlc").onclick = () => { const p = playing; closePlayer(); if (p) openVLC(p.url); };
+$("pvlc").onclick = () => { const p = playing; closePlayer(); if (p) openVLC(p.url, p.name); };
 
 /* ---------- details ---------- */
 const baseTitle = m => m[7].replace(/\s*\((?!\d{4}\))[^)]*\)/g, "").replace(/[.,\s]+$/, "");
